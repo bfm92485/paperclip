@@ -41,6 +41,7 @@ function buildContext(
 
 async function createMockGatewayServer(options?: {
   waitPayload?: Record<string, unknown>;
+  closeDuringWait?: boolean;
 }) {
   const server = createServer();
   const wss = new WebSocketServer({ server });
@@ -136,6 +137,10 @@ async function createMockGatewayServer(options?: {
       }
 
       if (frame.method === "agent.wait") {
+        if (options?.closeDuringWait) {
+          socket.terminate();
+          return;
+        }
         socket.send(
           JSON.stringify({
             type: "res",
@@ -549,6 +554,28 @@ describe("openclaw gateway adapter execute", () => {
       );
       expect(logs.some((entry) => entry.includes("auto-approved pairing request"))).toBe(true);
       expect(gateway.getAgentPayload()).toBeTruthy();
+    } finally {
+      await gateway.close();
+    }
+  });
+
+  it("returns an adapter failure when the gateway closes abnormally during wait", async () => {
+    const gateway = await createMockGatewayServer({ closeDuringWait: true });
+
+    try {
+      const result = await execute(
+        buildContext({
+          url: gateway.url,
+          headers: {
+            "x-openclaw-token": "gateway-token",
+          },
+          waitTimeoutMs: 2000,
+        }),
+      );
+
+      expect(result.exitCode).toBe(1);
+      expect(result.errorCode).toBe("openclaw_gateway_request_failed");
+      expect(result.errorMessage).toContain("gateway closed (1006)");
     } finally {
       await gateway.close();
     }

@@ -4,6 +4,8 @@ import {
   redactCurrentUserText,
   redactCurrentUserValue,
 } from "../log-redaction.js";
+import { redactHttpLogObject } from "../middleware/logger.js";
+import { REDACTED_EVENT_VALUE } from "../redaction.js";
 
 describe("log redaction", () => {
   it("redacts the active username inside home-directory paths", () => {
@@ -61,6 +63,24 @@ describe("log redaction", () => {
         author: CURRENT_USER_REDACTION_TOKEN,
       },
       values: [CURRENT_USER_REDACTION_TOKEN, `/home/${CURRENT_USER_REDACTION_TOKEN}/project`],
+    });
+  });
+
+  it("redacts sensitive fields in HTTP log payloads", () => {
+    expect(redactHttpLogObject({
+      email: "board@example.com",
+      password: "hunter2",
+      nested: {
+        apiKey: "sk-test",
+        safe: "ok",
+      },
+    })).toEqual({
+      email: "board@example.com",
+      password: REDACTED_EVENT_VALUE,
+      nested: {
+        apiKey: REDACTED_EVENT_VALUE,
+        safe: "ok",
+      },
     });
   });
 });

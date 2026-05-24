@@ -41,3 +41,7 @@ tmp/
 # Playwright
 tests/e2e/test-results/
 tests/e2e/playwright-report/
+
+# op-secure secrets (tokens must never be committed)
+op-secure/secrets/
+op-secure/bin/

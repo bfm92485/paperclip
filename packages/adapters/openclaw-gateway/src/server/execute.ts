@@ -599,11 +599,22 @@ class GatewayWsClient {
   private challengePromise: Promise<string>;
   private resolveChallenge!: (nonce: string) => void;
   private rejectChallenge!: (err: Error) => void;
+  private challengeSettled = false;
+  private closed = false;
+  private shuttingDown = false;
 
   constructor(private readonly opts: GatewayClientOptions) {
     this.challengePromise = new Promise<string>((resolve, reject) => {
-      this.resolveChallenge = resolve;
-      this.rejectChallenge = reject;
+      this.resolveChallenge = (nonce) => {
+        if (this.challengeSettled) return;
+        this.challengeSettled = true;
+        resolve(nonce);
+      };
+      this.rejectChallenge = (err) => {
+        if (this.challengeSettled) return;
+        this.challengeSettled = true;
+        reject(err);
+      };
     });
   }
 
@@ -623,7 +634,13 @@ class GatewayWsClient {
     });
 
     ws.on("close", (code, reason) => {
+      if (this.closed) return;
+      this.closed = true;
       const reasonText = rawDataToString(reason);
+      if (this.shuttingDown && code === 1000) {
+        this.failPending(new Error("gateway closed"));
+        return;
+      }
       const err = new Error(`gateway closed (${code}): ${reasonText}`);
       this.failPending(err);
       this.rejectChallenge(err);
@@ -712,11 +729,13 @@ class GatewayWsClient {
 
   close() {
     if (!this.ws) return;
+    this.shuttingDown = true;
     this.ws.close(1000, "paperclip-complete");
     this.ws = null;
   }
 
   private failPending(err: Error) {
+    if (this.pending.size === 0) return;
     for (const [, pending] of this.pending) {
       if (pending.timer) clearTimeout(pending.timer);
       pending.reject(err);
